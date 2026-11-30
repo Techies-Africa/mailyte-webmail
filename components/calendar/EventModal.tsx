@@ -45,7 +45,7 @@ import Dialog from '@/components/ui/Dialog';
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/Field';
 import IconButton from '@/components/ui/IconButton';
 import { StatusBadge } from '@/components/ui/Pill';
-import { Swatch } from '@/components/ui/SelectMenu';
+import SelectMenu, { Swatch } from '@/components/ui/SelectMenu';
 
 const NO_ROOMS: Room[] = [];
 
@@ -469,27 +469,16 @@ export default function EventModal({
         />
 
         {choices && (
-          <Row icon={<AtSign size={18} />} top>
-            <fieldset className="pt-2">
-              <legend className="float-left mb-1 w-full text-xs font-medium text-muted-foreground">
-                Schedule as{!chosen && ' (pick one to save)'}
-              </legend>
-              {choices.map((choice) => (
-                <label
-                  key={choice.address}
-                  className="flex w-full cursor-pointer items-center gap-2 py-1 text-sm text-foreground"
-                >
-                  <input
-                    type="radio"
-                    name="event-owner"
-                    checked={owner === choice.address}
-                    onChange={() => setOwner(choice.address)}
-                    className="h-4 w-4 shrink-0 cursor-pointer accent-primary"
-                  />
-                  <span className="min-w-0 truncate">{choice.address}</span>
-                </label>
-              ))}
-            </fieldset>
+          <Row icon={<AtSign size={18} />}>
+            <SelectMenu
+              appearance="field"
+              label="Schedule as"
+              placeholder="Schedule as (pick one to save)"
+              className="w-full"
+              value={owner ?? ''}
+              onChange={setOwner}
+              options={choices.map((choice) => ({ value: choice.address, label: choice.address }))}
+            />
           </Row>
         )}
 

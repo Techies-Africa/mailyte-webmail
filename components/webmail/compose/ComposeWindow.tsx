@@ -22,6 +22,7 @@ import Avatar from '@/components/ui/Avatar';
 import Button from '@/components/ui/Button';
 import IconButton from '@/components/ui/IconButton';
 import { useToast } from '@/components/ui/Toast';
+import SelectMenu from '@/components/ui/SelectMenu';
 import { formatTime } from '@/lib/webmail/dates';
 import { forwardSubject, quotedBody, replyAllRecipients, replyRecipients, replySubject } from '../composeQuoting';
 import { useDockDrag, type DockDragCallbacks } from './useDockDrag';
@@ -743,21 +744,19 @@ export default function ComposeWindow({
         {fromOptions.length > 0 && (
           <div className="flex items-center gap-2 border-b border-border px-4 py-1.5">
             <span className="shrink-0 font-mono text-[11px] font-medium uppercase tracking-wide text-muted-foreground">From</span>
-            <select
+            {/* Not a native select: its popup drew light text on white in dark mode. */}
+            <SelectMenu
+              appearance="row"
+              label="Send as"
+              className="flex-1"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              aria-label="Send as"
-              className="h-8 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none"
-            >
-              <option value={selfAddress}>
-                {selfName ? `${selfName} <${selfAddress}>` : selfAddress}
-              </option>
-              {fromOptions.map((option) => (
-                <option key={option.address} value={option.address}>
-                  {option.name ? `${option.name} <${option.address}>` : option.address}
-                </option>
-              ))}
-            </select>
+              onChange={setFrom}
+              options={[{ address: selfAddress, name: selfName }, ...fromOptions].map(({ address, name }) => ({
+                value: address,
+                label: name || address,
+                description: name ? address : null,
+              }))}
+            />
           </div>
         )}
 
