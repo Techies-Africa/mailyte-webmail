@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { format, isSameDay } from 'date-fns';
 import { CalendarClock, Check, CircleHelp, X } from 'lucide-react';
@@ -49,8 +49,23 @@ export default function InvitationInEmail({ calendar }: { calendar?: { uid: stri
   const [answered, setAnswered] = useState<RsvpResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const invitation = invitations.data?.find((i) => i.uid === calendar?.uid) ?? null;
+
+  // The list may predate this email: it is kept for a minute and refreshed
+  // every two, and a new invitation is opened within seconds of arriving. Not
+  // finding it, ask again once before saying there is nothing to answer
+  // (owner, 2026-11-30: a fresh invitation read "Nothing left to answer").
+  const askedFor = useRef<string | null>(null);
+  const { refetch, isFetching } = invitations;
+  const missing = relevant && !!invitations.data && !invitation && !answered;
+  useEffect(() => {
+    if (!missing || !calendar || askedFor.current === calendar.uid) return;
+    askedFor.current = calendar.uid;
+    void refetch();
+  }, [missing, calendar, refetch]);
+
   if (!relevant || !invitations.data) return null;
-  const invitation = invitations.data.find((i) => i.uid === calendar!.uid) ?? null;
+  if (missing && (isFetching || askedFor.current !== calendar?.uid)) return null;
 
   async function answer(target: Invitation, response: RsvpResponse) {
     setBusy(response);
@@ -100,7 +115,9 @@ export default function InvitationInEmail({ calendar }: { calendar?: { uid: stri
       <div className={shell}>
         {icon}
         <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">
-          {method === 'CANCEL' ? 'This meeting was cancelled.' : 'Meeting invitation. Nothing left to answer here.'}
+          {method === 'CANCEL'
+            ? 'This meeting was cancelled.'
+            : 'Meeting invitation. No answer needed: answered already, or the meeting is over.'}
         </p>
         <Link href="/calendar" className="text-[12.5px] font-semibold text-primary hover:underline">
           Open calendar
