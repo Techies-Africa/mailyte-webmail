@@ -52,6 +52,7 @@ import { hasTrackableLinks } from '@/lib/webmail/links';
 import { withConversationSubject } from '../composeQuoting';
 import { Tag } from '@/components/ui/Pill';
 import { labelTag } from '@/lib/webmail/tags';
+import InvitationInEmail from '@/components/webmail/InvitationInEmail';
 
 /** True once `flag` has stayed true for `ms`; false the moment it clears. */
 function useAfterDelay(flag: boolean, ms: number): boolean {
@@ -621,6 +622,9 @@ function MessageReader({
               setShowImagesOnce(true);
             }}
           />
+
+          {/* A meeting invitation: answer it here, not only in the calendar. */}
+          <InvitationInEmail calendar={message.calendar} />
 
           {/* Edge to edge on a phone, as phone mail clients draw it: the
               card's padding and the pane's took about 60px of a 360px

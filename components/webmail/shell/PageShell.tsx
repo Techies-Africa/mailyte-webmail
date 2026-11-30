@@ -9,6 +9,7 @@ import { useSidebarCollapsed } from './useSidebarCollapsed';
 import SupportSessionBanner from './SupportSessionBanner';
 import { useCapabilities, useSettings } from '@/lib/webmail/query/accountQueries';
 import { SIDEBAR_ID } from '@/lib/webmail/paneLayout';
+import { useCalendarAlerts } from '@/lib/webmail/useCalendarAlerts';
 
 type PageShellProps = {
   /** Which rail row is lit. */
@@ -55,6 +56,9 @@ export default function PageShell({ current, children }: PageShellProps) {
       }
     : null;
 
+  // Reminders and new invitations reach these screens too, not only the inbox.
+  const { waitingInvitations } = useCalendarAlerts({ enabled: caps?.calendar === true, email });
+
   const openMenu = useCallback(() => setMenuOpen(true), []);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const menu = useMemo<[boolean, () => void]>(() => [menuOpen, openMenu], [menuOpen, openMenu]);
@@ -77,7 +81,7 @@ export default function PageShell({ current, children }: PageShellProps) {
         <SidebarItem icon={<ArrowLeft />} label="Back to mail" collapsed={collapsed} as="a" href="/" />
         <SidebarDivider />
         {(caps?.calendar ?? current === 'calendar') && (
-          <SidebarItem icon={<CalendarDays />} label="Calendar" active={current === 'calendar'} collapsed={collapsed} as="a" href="/calendar" />
+          <SidebarItem icon={<CalendarDays />} label="Calendar" badge={waitingInvitations || undefined} active={current === 'calendar'} collapsed={collapsed} as="a" href="/calendar" />
         )}
         {(caps?.contacts ?? current === 'contacts') && (
           <SidebarItem icon={<BookUser />} label="Contacts" active={current === 'contacts'} collapsed={collapsed} as="a" href="/address-book" />
