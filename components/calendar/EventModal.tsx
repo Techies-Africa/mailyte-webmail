@@ -271,6 +271,7 @@ export default function EventModal({
   );
   const [guestInput, setGuestInput] = useState('');
   const [availability, setAvailability] = useState<Availability[]>([]);
+  const editingUid = event?.uid ?? null;
   // Nothing preselected: the person says which address, every time.
   const [owner, setOwner] = useState<string | null>(null);
   const chosen = choices?.find((c) => c.address === owner);
@@ -311,11 +312,13 @@ export default function EventModal({
       return;
     }
     const timer = window.setTimeout(async () => {
-      const res = await checkAvailability(guests, start, end, onUnauthorized);
+      // This meeting is on its guests' calendars already: leave it out, or
+      // everyone who accepted shows "Busy then" with it (owner, 2026-11-30).
+      const res = await checkAvailability(guests, start, end, onUnauthorized, editingUid);
       if (res.success) setAvailability(res.data);
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [guests, start, end, allDay, onUnauthorized]);
+  }, [guests, start, end, allDay, onUnauthorized, editingUid]);
 
   // A room is an attendee like any other once it is on the meeting -- the
   // distinction is presentational. Showing `boardroom@company.com` in the

@@ -354,6 +354,8 @@ export function checkAvailability(
   start: Date,
   end: Date,
   onUnauthorized: () => void,
+  /** The meeting being edited: left out, so its own guests are not "busy" with it. */
+  excludeUid?: string | null,
 ) {
   return call<Availability[]>(
     '/api/webmail/calendar/free-busy',
@@ -364,6 +366,7 @@ export function checkAvailability(
         attendees,
         start: start.toISOString(),
         end: end.toISOString(),
+        ...(excludeUid ? { exclude_uid: excludeUid } : {}),
       }),
     },
     onUnauthorized,
