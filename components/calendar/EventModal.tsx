@@ -338,6 +338,16 @@ export default function EventModal({
 
   function submit() {
     if (!canSave) return;
+    // A guest list sent back asks everyone to answer again, so it goes only when
+    // the guests or the time changed. Left out, the server keeps it and its answers.
+    const sameInvitation =
+      !!event &&
+      guests.length === event.attendees.length &&
+      guests.every((email) => event.attendees.some((a) => a.email === email)) &&
+      allDay === event.all_day &&
+      start.getTime() === seedStart.getTime() &&
+      end.getTime() === seedEnd.getTime() &&
+      rrule === (event.rrule || null);
     const draft: EventDraft = {
       summary: summary.trim(),
       start: start.toISOString(),
@@ -348,7 +358,9 @@ export default function EventModal({
       description: description.trim() || null,
       rrule,
       reminders,
-      attendees: guests.map((email) => ({ email })),
+      attendees: sameInvitation
+        ? undefined
+        : guests.map((email) => ({ email, name: event?.attendees.find((a) => a.email === email)?.name })),
     };
     onSave(draft, chosen?.calendar);
   }
