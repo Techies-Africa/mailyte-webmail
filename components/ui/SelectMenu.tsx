@@ -24,8 +24,13 @@ type SelectMenuProps = {
   options: SelectMenuOption[];
   value: string;
   onChange: (value: string) => void;
-  /** A toolbar control, or the page title itself made pressable. */
-  appearance?: 'button' | 'heading';
+  /**
+   * A toolbar control, the page title itself made pressable, a filled form
+   * field, or `row`: borderless, filling a line of its own, with each name
+   * followed by its description in the trigger. The last two stretch, and the
+   * list takes their width.
+   */
+  appearance?: 'button' | 'heading' | 'field' | 'row';
   /**
    * Below `sm`, the trigger shows only the leading slot and the chevron. The
    * calendar's second header row fits a 375px phone only without the name;
@@ -59,16 +64,21 @@ const TRIGGER = {
     'inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-[12.5px] font-semibold text-foreground transition-colors hover:bg-muted',
   heading:
     '-ml-1.5 inline-flex h-8 min-w-0 items-center gap-1 rounded-md px-1.5 font-display text-[15px] font-bold tracking-tight text-foreground transition-colors hover:bg-foreground/[0.06]',
+  field:
+    'flex h-[38px] min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted/70 px-3 text-left text-sm text-foreground transition-colors hover:bg-muted',
+  row: 'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md text-left text-[13px] text-foreground',
 };
 
 /** The trigger while its list is open. bg-muted sorts after bg-card, so it wins. */
-const OPEN = { button: 'bg-muted', heading: 'bg-foreground/[0.06]' };
+const OPEN = { button: 'bg-muted', heading: 'bg-foreground/[0.06]', field: 'bg-muted', row: '' };
 
 const NAME = {
   button: 'max-w-[9rem] truncate sm:max-w-[12rem]',
   // sr-only rather than hidden: a phone's screen reader still hears which calendar this is.
   compact: 'sr-only sm:not-sr-only sm:max-w-[12rem] sm:truncate',
   heading: 'max-w-[13rem] truncate sm:max-w-[20rem]',
+  field: 'min-w-0 flex-1 truncate',
+  row: 'min-w-0 flex-1 truncate',
 };
 
 /**
@@ -140,6 +150,9 @@ export default function SelectMenu({
   const selected = selectedIndex === -1 ? null : options[selectedIndex];
   // A list that shrinks while open cannot leave the highlight past its end.
   const current = Math.max(0, Math.min(active, options.length - 1));
+  const stretch = appearance === 'field' || appearance === 'row';
+  const shown =
+    appearance === 'row' && selected?.description ? `${selected.label} <${selected.description}>` : selected?.label;
 
   const close = useCallback(() => setOpen(false), []);
   useDismiss(rootRef, open, close);
@@ -308,8 +321,13 @@ export default function SelectMenu({
         className={[TRIGGER[appearance], open ? OPEN[appearance] : ''].join(' ')}
       >
         {appearance === 'button' && selected?.leading}
-        <span className={NAME[appearance === 'heading' ? 'heading' : compact ? 'compact' : 'button']}>
-          {selected?.label ?? placeholder ?? label}
+        <span
+          className={[
+            NAME[appearance === 'button' && compact ? 'compact' : appearance],
+            !selected && stretch ? 'text-muted-foreground' : '',
+          ].join(' ')}
+        >
+          {shown ?? placeholder ?? label}
         </span>
         <ChevronDown
           aria-hidden
@@ -321,11 +339,14 @@ export default function SelectMenu({
 
       {open && (
         <div
-          style={{ left: offset }}
+          style={stretch ? undefined : { left: offset }}
           // Pressing a row must not take focus from the trigger: the blur
           // would close the list before the click landed.
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute top-full z-30 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] animate-fade-in overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-panel"
+          className={[
+            'absolute top-full z-30 mt-1.5 animate-fade-in overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-panel',
+            stretch ? 'inset-x-0' : 'w-72 max-w-[calc(100vw-1.5rem)]',
+          ].join(' ')}
         >
           {heading && (
             <div
@@ -341,7 +362,11 @@ export default function SelectMenu({
             role="listbox"
             aria-label={label}
             // relative: the rows' offsetTop is measured from the list, for the scroll above.
-            className="relative max-h-[min(22rem,calc(100dvh-8rem))] overflow-y-auto p-1"
+            // A form's list stays short and scrolls: it opens inside a window or a dialog.
+            className={[
+              'relative overflow-y-auto p-1',
+              stretch ? 'max-h-[min(14rem,40dvh)]' : 'max-h-[min(22rem,calc(100dvh-8rem))]',
+            ].join(' ')}
           >
             {options.map((option, index) => {
               const isSelected = index === selectedIndex;
@@ -365,9 +390,12 @@ export default function SelectMenu({
                     isActive && highlight === 'keys' ? 'ring-2 ring-inset ring-ring/70' : '',
                   ].join(' ')}
                 >
-                  <span className="flex h-[18px] w-3.5 shrink-0 items-center justify-center text-muted-foreground">
-                    {option.leading}
-                  </span>
+                  {/* A form's rows start level with its text: no empty slot for a dot or icon. */}
+                  {(!stretch || option.leading) && (
+                    <span className="flex h-[18px] w-3.5 shrink-0 items-center justify-center text-muted-foreground">
+                      {option.leading}
+                    </span>
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span

@@ -218,6 +218,12 @@ export interface ApiCapabilities {
      * it, and the client then sends one request per message.
      */
     bulk_actions?: boolean;
+    /**
+     * Calendar requests take `owner`, a shared mailbox to act as. Optional:
+     * an older server ignores it and writes to your own calendar, so without
+     * this the choice is never offered.
+     */
+    shared_calendars?: boolean;
   };
   /**
    * Shared mailboxes this person is a member of, with what they may do there.
@@ -269,6 +275,11 @@ export interface SharedMailbox {
   name: string;
   permission: string;
   can_send: boolean;
+  /**
+   * May schedule events as this address (full_access or send_as, not
+   * send_on_behalf). Decided by the server, like can_send.
+   */
+  can_schedule?: boolean;
 }
 
 export function getCapabilities(onUnauthorized: () => void) {

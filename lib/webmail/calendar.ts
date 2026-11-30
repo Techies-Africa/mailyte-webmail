@@ -11,6 +11,7 @@
 
 import type { ApiResult } from './client';
 import { withAccountHeader } from './query/session';
+import { SHARED_PREFIX, sharedAddressOf } from './sharedMailbox';
 
 export type CalendarSummary = {
   uri: string;
@@ -157,8 +158,26 @@ async function call<T>(
   return { success: true, data: data.data as T };
 }
 
-export function listCalendars(onUnauthorized: () => void) {
-  return call<CalendarSummary[]>('/api/webmail/calendar/calendars', undefined, onUnauthorized);
+/*
+ * A calendar is known here by one string: its uri in your own mailbox, or
+ * `Shared/<address>/<uri>` in a shared one -- the shape shared mail folders
+ * have. Only the server wants the two apart.
+ */
+export function sharedCalendarKey(address: string, uri: string): string {
+  return `${SHARED_PREFIX}${address}/${uri}`;
+}
+
+function calendarQuery(key: string, extra: Record<string, string> = {}): URLSearchParams {
+  const owner = sharedAddressOf(key);
+  if (!owner) return new URLSearchParams({ calendar: key, ...extra });
+  const uri = key.slice(SHARED_PREFIX.length + owner.length + 1);
+  return new URLSearchParams({ calendar: uri, owner, ...extra });
+}
+
+/** Your own calendars, or those of a shared mailbox you may schedule as. */
+export function listCalendars(onUnauthorized: () => void, owner?: string) {
+  const query = owner ? `?${new URLSearchParams({ owner })}` : '';
+  return call<CalendarSummary[]>(`/api/webmail/calendar/calendars${query}`, undefined, onUnauthorized);
 }
 
 export function listEvents(
@@ -167,11 +186,7 @@ export function listEvents(
   end: Date,
   onUnauthorized: () => void,
 ) {
-  const query = new URLSearchParams({
-    calendar,
-    start: start.toISOString(),
-    end: end.toISOString(),
-  });
+  const query = calendarQuery(calendar, { start: start.toISOString(), end: end.toISOString() });
   return call<CalendarEvent[]>(
     `/api/webmail/calendar/events?${query}`,
     undefined,
@@ -181,7 +196,7 @@ export function listEvents(
 
 export function createEvent(calendar: string, draft: EventDraft, onUnauthorized: () => void) {
   return call<{ id: string; etag: string }>(
-    `/api/webmail/calendar/events?calendar=${encodeURIComponent(calendar)}`,
+    `/api/webmail/calendar/events?${calendarQuery(calendar)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -198,7 +213,7 @@ export function updateEvent(
   draft: EventDraft,
   onUnauthorized: () => void,
 ) {
-  const query = new URLSearchParams({ calendar, etag });
+  const query = calendarQuery(calendar, { etag });
   return call<{ id: string; etag: string }>(
     `/api/webmail/calendar/events/${encodeURIComponent(id)}?${query}`,
     {
@@ -216,7 +231,7 @@ export function deleteEvent(
   etag: string,
   onUnauthorized: () => void,
 ) {
-  const query = new URLSearchParams({ calendar, etag });
+  const query = calendarQuery(calendar, { etag });
   return call<null>(
     `/api/webmail/calendar/events/${encodeURIComponent(id)}?${query}`,
     { method: 'DELETE' },

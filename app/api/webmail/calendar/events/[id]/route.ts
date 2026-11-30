@@ -8,8 +8,12 @@ function target(request: NextRequest, id: string): string {
   // The etag rides through as a query parameter and becomes an If-Match on
   // the server. Without it two people editing the same event silently
   // overwrite one another.
-  const etag = request.nextUrl.searchParams.get('etag');
-  const suffix = etag ? `?etag=${encodeURIComponent(etag)}` : '';
+  const query = new URLSearchParams();
+  for (const name of ['etag', 'owner']) {
+    const value = request.nextUrl.searchParams.get(name);
+    if (value) query.set(name, value);
+  }
+  const suffix = query.size ? `?${query}` : '';
   return `${apiBaseUrl()}/mailbox/calendars/${encodeURIComponent(calendar)}/events/${encodeURIComponent(id)}${suffix}`;
 }
 

@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { addDays, addMonths, endOfMonth, endOfWeek, format, isValid, parseISO, startOfMonth, startOfWeek, subMonths } from 'date-fns';
 import { CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Link2, Menu as MenuIcon, Plus } from 'lucide-react';
 import { AgendaView, MonthView, WeekView, type ViewMode } from '@/components/calendar/CalendarViews';
-import EventModal from '@/components/calendar/EventModal';
+import EventModal, { type EventChoice } from '@/components/calendar/EventModal';
 import InvitationsPanel from '@/components/calendar/InvitationsPanel';
 import PageShell, { pageMenuButtonProps, usePageMenu } from '@/components/webmail/shell/PageShell';
 import { useCapabilities } from '@/lib/webmail/query/accountQueries';
@@ -42,7 +42,10 @@ import {
   useCalendars,
   useEvents,
   useInvitations,
+  useSharedCalendars,
 } from '@/lib/webmail/query/calendarQueries';
+import type { SharedMailbox } from '@/lib/webmail/client';
+import { sharedAddressOf } from '@/lib/webmail/sharedMailbox';
 import { useUnauthorizedHandler } from '@/lib/webmail/query/session';
 import { CALENDAR_CHOICE_KEY, useRememberedChoice } from '@/lib/webmail/useRememberedChoice';
 import { useIsMobile } from '@/lib/webmail/useIsMobile';
@@ -90,22 +93,40 @@ function nextHalfHour(): Date {
 const NO_CALENDARS: CalendarSummary[] = [];
 const NO_EVENTS: CalendarEvent[] = [];
 const NO_INVITATIONS: Invitation[] = [];
+const NO_SHARED: SharedMailbox[] = [];
 
 export default function CalendarPage() {
   // Null until the server has answered once; cached after that, so a revisit gates at once.
   const capabilities = useCapabilities().data;
   const supported = capabilities ? capabilities.capabilities?.calendar === true : null;
+  // Shared mailboxes an event can be scheduled as: those the server says so,
+  // on a server whose calendar takes one.
+  const shared = useMemo(
+    () =>
+      capabilities?.capabilities?.shared_calendars
+        ? (capabilities.shared_mailboxes ?? NO_SHARED).filter((m) => m.can_schedule)
+        : NO_SHARED,
+    [capabilities],
+  );
   return (
     <PageShell current="calendar">
       {/* useSearchParams below needs a boundary to render statically. */}
       <Suspense fallback={<div className="p-8 text-sm text-muted-foreground">Loading…</div>}>
-        <CalendarScreen supported={supported} email={capabilities?.email_address ?? null} />
+        <CalendarScreen supported={supported} email={capabilities?.email_address ?? null} shared={shared} />
       </Suspense>
     </PageShell>
   );
 }
 
-function CalendarScreen({ supported, email }: { supported: boolean | null; email: string | null }) {
+function CalendarScreen({
+  supported,
+  email,
+  shared,
+}: {
+  supported: boolean | null;
+  email: string | null;
+  shared: SharedMailbox[];
+}) {
   const router = useRouter();
   const [menuOpen, openMenu] = usePageMenu();
   const queryClient = useQueryClient();
@@ -117,9 +138,25 @@ function CalendarScreen({ supported, email }: { supported: boolean | null; email
   // undefined until storage has been read), so entering the screen fetches
   // events once, not twice.
   const calendarsResult = useCalendars(supported === true);
-  const calendars = calendarsResult.data ?? NO_CALENDARS;
+  const sharedResult = useSharedCalendars(supported === true ? shared : NO_SHARED);
+  // Your own first, as the picker lists them.
+  const calendars = useMemo(
+    () => [...(calendarsResult.data ?? NO_CALENDARS), ...sharedResult.calendars],
+    [calendarsResult.data, sharedResult.calendars],
+  );
   const [remembered, remember] = useRememberedChoice(CALENDAR_CHOICE_KEY, email);
-  const active = remembered === undefined ? null : pickDefaultCalendar(calendarsResult.data, remembered);
+  // A remembered shared calendar cannot be picked until its list has arrived.
+  const awaitingShared =
+    sharedResult.isPending &&
+    sharedAddressOf(remembered) !== null &&
+    !calendars.some((c) => c.uri === remembered);
+  // A shared calendar is shown only when picked: the default is always one of yours.
+  const active =
+    remembered === undefined || !calendarsResult.data || awaitingShared
+      ? null
+      : remembered && calendars.some((c) => c.uri === remembered)
+        ? remembered
+        : pickDefaultCalendar(calendarsResult.data);
 
   // A view picked by hand is kept; until then a phone opens on the agenda,
   // where a month's seven columns are 50px each and a week's are 43px.
@@ -159,7 +196,8 @@ function CalendarScreen({ supported, email }: { supported: boolean | null; email
   const banner =
     actionError ??
     (eventsResult.isError ? eventsResult.error.message : null) ??
-    (calendarsResult.isError ? calendarsResult.error.message : null);
+    (calendarsResult.isError ? calendarsResult.error.message : null) ??
+    (sharedResult.error ? `A shared calendar could not be loaded: ${sharedResult.error.message}` : null);
 
   // The ranges either side, fetched once this one is in, so Previous and Next are instant.
   const settled = !eventsResult.isFetching;
@@ -212,6 +250,27 @@ function CalendarScreen({ supported, email }: { supported: boolean | null; email
     [calendars],
   );
 
+  // Asked for a new event when there are shared mailboxes: one place per address
+  // -- the open calendar if it is theirs, else their default.
+  const choices = useMemo<EventChoice[] | undefined>(() => {
+    if (shared.length === 0 || !email) return undefined;
+    const places = [null, ...shared.map((m) => m.address)].flatMap((owner) => {
+      const theirs = calendars.filter((c) => !c.read_only && sharedAddressOf(c.uri) === owner);
+      const target = theirs.find((c) => c.uri === active) ?? theirs.find((c) => c.is_default) ?? theirs[0];
+      if (!target) return [];
+      return [
+        {
+          address: owner ?? email,
+          calendar: target.uri,
+          calendarName: target.name || target.uri,
+          colour: calendarColour(target),
+        },
+      ];
+    });
+    // Nothing loaded yet is not a choice: an empty list would block Save with nothing to pick.
+    return places.length > 0 ? places : undefined;
+  }, [shared, email, calendars, active]);
+
   function openNew(start: Date, allDay: boolean) {
     if (readOnly) return;
     setEditing(null);
@@ -232,13 +291,14 @@ function CalendarScreen({ supported, email }: { supported: boolean | null; email
    * etag, a bad date) and it sends the invitations. Once it says yes the
    * dialog closes and the grid refreshes behind it, without blanking.
    */
-  async function save(draft: EventDraft) {
-    if (!active) return;
+  async function save(draft: EventDraft, chosen?: string) {
+    const target = chosen ?? active;
+    if (!target) return;
     setSaving(true);
     setModalError(null);
     const res = editing
-      ? await updateEvent(active, editing.id, editing.etag, draft, onUnauthorized)
-      : await createEvent(active, draft, onUnauthorized);
+      ? await updateEvent(target, editing.id, editing.etag, draft, onUnauthorized)
+      : await createEvent(target, draft, onUnauthorized);
     setSaving(false);
     if (!res.success) {
       setModalError(res.message);
@@ -246,6 +306,8 @@ function CalendarScreen({ supported, email }: { supported: boolean | null; email
     }
     setModalOpen(false);
     setBanner(null);
+    // Show where it went: saved into another calendar, it would seem to vanish.
+    if (target !== active) remember(target);
     void queryClient.invalidateQueries({ queryKey: calendarKeys.events });
   }
 
@@ -407,6 +469,7 @@ function CalendarScreen({ supported, email }: { supported: boolean | null; email
           error={modalError}
           calendarName={activeCalendar ? activeCalendar.name || activeCalendar.uri : null}
           colour={colour}
+          choices={editing ? undefined : choices}
           onClose={() => setModalOpen(false)}
           onSave={save}
           onDelete={remove}

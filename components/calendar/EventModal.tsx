@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import {
   AlignLeft,
+  AtSign,
   Bell,
   CalendarDays,
   Check,
@@ -44,9 +45,17 @@ import Dialog from '@/components/ui/Dialog';
 import { Checkbox, Input, Select, Textarea } from '@/components/ui/Field';
 import IconButton from '@/components/ui/IconButton';
 import { StatusBadge } from '@/components/ui/Pill';
-import { Swatch } from '@/components/ui/SelectMenu';
+import SelectMenu, { Swatch } from '@/components/ui/SelectMenu';
 
 const NO_ROOMS: Room[] = [];
+
+/** An address a new event can be scheduled as, and the calendar it would go into. */
+export type EventChoice = {
+  address: string;
+  calendar: string;
+  calendarName: string;
+  colour: string | null;
+};
 
 type Props = {
   event: CalendarEvent | null;
@@ -59,8 +68,11 @@ type Props = {
   calendarName: string | null;
   /** That calendar's colour (calendarColour), or null. */
   colour: string | null;
+  /** Given for a new event when there is a choice of address: one must be picked to save. */
+  choices?: EventChoice[];
   onClose: () => void;
-  onSave: (draft: EventDraft) => void;
+  /** `calendar` is the picked choice's; absent, the event goes where it already was heading. */
+  onSave: (draft: EventDraft, calendar?: string) => void;
   onDelete: () => void;
   onUnauthorized: () => void;
 };
@@ -199,6 +211,7 @@ export default function EventModal({
   error,
   calendarName,
   colour,
+  choices,
   onClose,
   onSave,
   onDelete,
@@ -258,6 +271,11 @@ export default function EventModal({
   );
   const [guestInput, setGuestInput] = useState('');
   const [availability, setAvailability] = useState<Availability[]>([]);
+  // Nothing preselected: the person says which address, every time.
+  const [owner, setOwner] = useState<string | null>(null);
+  const chosen = choices?.find((c) => c.address === owner);
+  const shownCalendar = choices ? (chosen?.calendarName ?? null) : calendarName;
+  const shownColour = choices ? (chosen?.colour ?? null) : colour;
 
   // Keep the end after the start rather than letting the server reject it:
   // being told "end must be after start" after typing is worse than the field
@@ -316,11 +334,21 @@ export default function EventModal({
     setGuestInput('');
   }
 
-  const canSave = summary.trim().length > 0 && !saving && !readOnly;
+  const canSave = summary.trim().length > 0 && !saving && !readOnly && (!choices || !!chosen);
 
   function submit() {
     if (!canSave) return;
-    onSave({
+    // A guest list sent back asks everyone to answer again, so it goes only when
+    // the guests or the time changed. Left out, the server keeps it and its answers.
+    const sameInvitation =
+      !!event &&
+      guests.length === event.attendees.length &&
+      guests.every((email) => event.attendees.some((a) => a.email === email)) &&
+      allDay === event.all_day &&
+      start.getTime() === seedStart.getTime() &&
+      end.getTime() === seedEnd.getTime() &&
+      rrule === (event.rrule || null);
+    const draft: EventDraft = {
       summary: summary.trim(),
       start: start.toISOString(),
       end: end.toISOString(),
@@ -330,8 +358,11 @@ export default function EventModal({
       description: description.trim() || null,
       rrule,
       reminders,
-      attendees: guests.map((email) => ({ email })),
-    });
+      attendees: sameInvitation
+        ? undefined
+        : guests.map((email) => ({ email, name: event?.attendees.find((a) => a.email === email)?.name })),
+    };
+    onSave(draft, chosen?.calendar);
   }
 
   const undelivered = (event?.attendees ?? []).filter(
@@ -436,6 +467,20 @@ export default function EventModal({
           placeholder="Add a title"
           className="w-full border-0 border-b-2 border-border bg-transparent px-0 pb-2 pt-1 font-display text-[22px] font-semibold tracking-tight text-foreground outline-none transition-colors placeholder:font-normal placeholder:text-muted-foreground/70 focus:border-primary disabled:opacity-70"
         />
+
+        {choices && (
+          <Row icon={<AtSign size={18} />}>
+            <SelectMenu
+              appearance="field"
+              label="Schedule as"
+              placeholder="Schedule as (pick one to save)"
+              className="w-full"
+              value={owner ?? ''}
+              onChange={setOwner}
+              options={choices.map((choice) => ({ value: choice.address, label: choice.address }))}
+            />
+          </Row>
+        )}
 
         <Row icon={<Clock size={18} />} top>
           <div
@@ -633,11 +678,11 @@ export default function EventModal({
           />
         </Row>
 
-        {calendarName && (
+        {shownCalendar && (
           <Row icon={<CalendarDays size={18} />}>
             <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
-              <Swatch colour={colour} />
-              <span className="truncate">{calendarName}</span>
+              <Swatch colour={shownColour} />
+              <span className="truncate">{shownCalendar}</span>
             </span>
           </Row>
         )}
