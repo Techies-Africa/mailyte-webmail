@@ -69,6 +69,8 @@ export interface WebmailMessage extends WebmailListItem {
   inReplyTo: string | null;
   references: string | null;
   attachments: WebmailAttachment[];
+  /** The meeting invitation this email carries (its UID and METHOD), if any. */
+  calendar?: { uid: string; method: string | null } | null;
   /** A draft's files sent as download links, brought back when it is resumed. */
   fileLinks?: FileLinkRef[];
   /** What the headers say about where the message came from and how. */

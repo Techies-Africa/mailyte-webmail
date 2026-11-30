@@ -5,6 +5,7 @@ import { BellRing } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { Switch } from '@/components/ui/Field';
 import { playChime } from '@/lib/webmail/chime';
+import { remindersOn, storeReminders } from '@/lib/webmail/calendarAlerts';
 import {
   desktopNotificationsOn,
   enableNotifications,
@@ -34,12 +35,19 @@ export default function NotificationSettings(_props: SettingsSectionProps) {
   const [status, setStatus] = useState<Status>('loading');
   const [asking, setAsking] = useState(false);
   const [sound, setSound] = useState(true);
+  const [reminders, setReminders] = useState(true);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setStatus(currentStatus());
     setSound(soundOn());
+    setReminders(remindersOn());
   }, []);
+
+  const turnReminders = (on: boolean) => {
+    setReminders(on);
+    storeReminders(on);
+  };
 
   const turnSound = (on: boolean) => {
     setSound(on);
@@ -151,6 +159,16 @@ export default function NotificationSettings(_props: SettingsSectionProps) {
             </p>
           </div>
         )}
+      </section>
+
+      <section>
+        <h3 className="font-display text-[14px] font-semibold">Calendar</h3>
+        <p className="mb-3 mt-1 max-w-2xl text-[13px] text-muted-foreground">
+          When an event&apos;s reminder is due, and when a new invitation arrives: a message on screen, and a desktop
+          notification while Mailyte is in a background tab (if notifications are on above). Reminders follow each
+          event&apos;s own setting, chosen when it was made or by whoever invited you.
+        </p>
+        <Switch checked={reminders} onChange={turnReminders} label="Tell me about reminders and new invitations on this device" />
       </section>
     </div>
   );
