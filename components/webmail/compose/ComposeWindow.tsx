@@ -883,7 +883,17 @@ export default function ComposeWindow({
             )}
             {isSending ? (scheduling ? 'Scheduling…' : 'Sending…') : links.busy ? 'Uploading…' : 'Send'}
           </button>
-          {canSchedule && <ScheduleSendMenu disabled={sendDisabled} onSchedule={(at) => requestSend(at)} />}
+          {canSchedule && (
+            <ScheduleSendMenu
+              disabled={sendDisabled}
+              onSchedule={(at) => requestSend(at)}
+              fromOptions={fromOptions}
+              selfAddress={selfAddress}
+              selfName={selfName}
+              from={from}
+              onFromChange={setFrom}
+            />
+          )}
         </div>
 
         <AttachButton onFiles={addFiles} />

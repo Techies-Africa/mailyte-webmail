@@ -1,14 +1,23 @@
 'use client';
 
-import { keepPreviousData, queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  queryOptions,
+  useQueries,
+  useQuery,
+  type QueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import {
   listCalendars,
   listEvents,
   listInvitations,
   listRooms,
+  sharedCalendarKey,
   type CalendarEvent,
   type CalendarSummary,
 } from '@/lib/webmail/calendar';
+import type { SharedMailbox } from '@/lib/webmail/client';
 import { unwrap } from './errors';
 import { useUnauthorizedHandler } from './session';
 
@@ -48,6 +57,39 @@ export function useCalendars(enabled: boolean) {
     queryFn: async () => unwrap(await listCalendars(onUnauthorized)) ?? [],
     staleTime: 10 * 60_000,
     enabled,
+  });
+}
+
+/** Outside the hook so react-query can keep the result's identity between renders. */
+function combineShared(results: UseQueryResult<CalendarSummary[]>[]) {
+  return {
+    calendars: results.flatMap((r) => r.data ?? []),
+    isPending: results.some((r) => r.isPending),
+    error: results.find((r) => r.error)?.error ?? null,
+  };
+}
+
+/**
+ * The calendars of shared mailboxes, keyed (sharedCalendarKey) so the calendar
+ * screen can treat them like any other. Apart from useCalendars on purpose: the
+ * inbox's calendar panel is about your own. One query per mailbox, so one that
+ * cannot be reached does not take the others with it.
+ */
+export function useSharedCalendars(mailboxes: SharedMailbox[]) {
+  const onUnauthorized = useUnauthorizedHandler();
+  return useQueries({
+    queries: mailboxes.map(({ address, name }) => ({
+      queryKey: [...calendarKeys.calendars, 'shared', address],
+      queryFn: async (): Promise<CalendarSummary[]> =>
+        (unwrap(await listCalendars(onUnauthorized, address)) ?? []).map((calendar) => ({
+          ...calendar,
+          uri: sharedCalendarKey(address, calendar.uri),
+          name: `${name || address} · ${calendar.name || calendar.uri}`,
+          description: address,
+        })),
+      staleTime: 10 * 60_000,
+    })),
+    combine: combineShared,
   });
 }
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { CalendarClock, ChevronUp } from 'lucide-react';
+import { CalendarClock, Check, ChevronUp } from 'lucide-react';
 import {
   canSchedule,
   defaultPickerTime,
@@ -13,11 +13,19 @@ import {
 } from '@/lib/webmail/scheduleTimes';
 import Button from '@/components/ui/Button';
 import { Input } from '@/components/ui/Field';
+import type { FromOption } from './compose/types';
 
 type ScheduleSendMenuProps = {
   /** Called with the chosen instant. The caller sends it as an ISO string. */
   onSchedule: (at: Date) => void;
   disabled?: boolean;
+  /** Shared addresses this person may send as. With any, the menu asks which one first. */
+  fromOptions: FromOption[];
+  selfAddress: string;
+  selfName: string | null;
+  /** The window's From as it stands. */
+  from: string;
+  onFromChange: (address: string) => void;
 };
 
 /**
@@ -26,8 +34,20 @@ type ScheduleSendMenuProps = {
  * not on mount, so a window left open overnight does not offer yesterday's
  * "tomorrow".
  */
-export default function ScheduleSendMenu({ onSchedule, disabled }: ScheduleSendMenuProps) {
+export default function ScheduleSendMenu({
+  onSchedule,
+  disabled,
+  fromOptions,
+  selfAddress,
+  selfName,
+  from,
+  onFromChange,
+}: ScheduleSendMenuProps) {
   const [open, setOpen] = useState(false);
+  // The "Send as" step. Choosing the address and the time are separate presses,
+  // so the window has its new From before anything is scheduled.
+  const [choosingFrom, setChoosingFrom] = useState(false);
+  const senders = [{ address: selfAddress, name: selfName }, ...fromOptions];
   const [picking, setPicking] = useState(false);
   const [presets, setPresets] = useState(() => schedulePresets());
   const [custom, setCustom] = useState('');
@@ -65,6 +85,7 @@ export default function ScheduleSendMenu({ onSchedule, disabled }: ScheduleSendM
     setZone(localZoneLabel(now));
     setError(null);
     setPicking(false);
+    setChoosingFrom(fromOptions.length > 0);
     setOpen((v) => !v);
   };
 
@@ -109,15 +130,59 @@ export default function ScheduleSendMenu({ onSchedule, disabled }: ScheduleSendM
           role="menu"
           // Anchored to the caret's LEFT edge: the Send button sits at the
           // left of the footer, and a menu growing leftwards from it is
-          // clipped by the window's own overflow.
-          className="absolute bottom-full left-0 z-30 mb-2 w-80 max-w-[calc(100vw-2rem)] animate-fade-in overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-panel"
+          // clipped by the window's own overflow. A phone is too narrow for
+          // that too, so there it starts further left.
+          className="absolute bottom-full left-0 z-30 max-sm:-left-20 mb-2 w-80 max-w-[calc(100vw-2rem)] animate-fade-in overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-panel"
         >
           <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
             <CalendarClock size={15} className="text-muted-foreground" />
             <span className="text-[13px] font-semibold">Schedule send</span>
           </div>
 
-          {!picking && (
+          {choosingFrom && (
+            <div className="max-h-60 overflow-y-auto p-1">
+              <p className="px-3 py-1.5 text-xs font-medium text-muted-foreground">Send as</p>
+              {senders.map((sender) => (
+                <button
+                  key={sender.address}
+                  role="menuitemradio"
+                  aria-checked={sender.address === from}
+                  type="button"
+                  onClick={() => {
+                    onFromChange(sender.address);
+                    setChoosingFrom(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] hover:bg-muted"
+                >
+                  <span className="min-w-0 flex-1">
+                    {sender.name && <span className="block truncate font-medium">{sender.name}</span>}
+                    <span className={`block truncate ${sender.name ? 'text-xs text-muted-foreground' : ''}`}>
+                      {sender.address}
+                    </span>
+                  </span>
+                  {sender.address === from && <Check size={14} aria-hidden className="shrink-0 text-primary" />}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!choosingFrom && fromOptions.length > 0 && (
+            <div className="flex items-center gap-2 border-b border-border px-4 py-2 text-xs">
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                As <span className="font-medium text-foreground">{from}</span>
+              </span>
+              <button
+                role="menuitem"
+                type="button"
+                onClick={() => setChoosingFrom(true)}
+                className="shrink-0 font-semibold text-primary hover:underline"
+              >
+                Change
+              </button>
+            </div>
+          )}
+
+          {!choosingFrom && !picking && (
             <div className="p-1">
               {presets.map((preset) => (
                 <button
@@ -142,7 +207,7 @@ export default function ScheduleSendMenu({ onSchedule, disabled }: ScheduleSendM
             </div>
           )}
 
-          {picking && (
+          {!choosingFrom && picking && (
             <div className="space-y-3 p-4">
               <Input
                 type="datetime-local"
