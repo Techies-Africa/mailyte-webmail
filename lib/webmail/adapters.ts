@@ -70,6 +70,8 @@ export interface ApiMessageDetail extends ApiMessageSummary {
   message_id: string | null;
   references: string | null;
   attachments?: ApiAttachment[];
+  /** {uid, method} when the email carries a meeting invitation; null or absent otherwise. */
+  calendar?: { uid: string; method: string | null } | null;
   /**
    * Provenance, read off the header block (message_provenance on the mail
    * server). Every key is present and null when the header is absent.
@@ -202,6 +204,7 @@ export function toMessage(m: ApiMessageDetail): WebmailMessage {
     inReplyTo: m.in_reply_to ?? null,
     references: m.references ?? null,
     attachments: (m.attachments ?? []).map(toAttachment),
+    calendar: m.calendar?.uid ? { uid: m.calendar.uid, method: m.calendar.method ?? null } : null,
     fileLinks: Array.isArray(m.file_links) ? m.file_links.map(toFileLinkRef) : undefined,
     provenance: {
       mailedBy: m.mailed_by ?? null,

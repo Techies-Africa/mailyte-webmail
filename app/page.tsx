@@ -27,6 +27,7 @@ import { adoptOrphans } from '@/lib/webmail/composeRecovery';
 import { useToast } from '@/components/ui/Toast';
 import { useKeyboardShortcuts, useUnreadTitle } from '@/lib/webmail/useKeyboardShortcuts';
 import { useNewMailNotifier } from '@/lib/webmail/useNewMailNotifier';
+import { useCalendarAlerts } from '@/lib/webmail/useCalendarAlerts';
 import { toListItem } from '@/lib/webmail/adapters';
 import { replySubject, withConversationSubject } from '@/components/webmail/composeQuoting';
 import { useIsMobile } from '@/lib/webmail/useIsMobile';
@@ -336,6 +337,10 @@ export default function WebmailInboxPage() {
     },
   });
 
+  // --- Calendar: reminders that come due, invitations that arrive --------------------
+
+  const { waitingInvitations } = useCalendarAlerts({ enabled: mailbox.calendarAvailable, email: displayEmail });
+
   const selectedIndex = openMessage ? messages.findIndex((m) => m.id === openMessage.id) : -1;
   const step = useCallback(
     (delta: number) => {
@@ -431,6 +436,7 @@ export default function WebmailInboxPage() {
             mailbox.calendarAvailable
               ? {
                   active: panel === 'calendar',
+                  waiting: waitingInvitations,
                   // On a phone the panel opens over the page, so the drawer goes.
                   onToggle: () => {
                     setPanel((p) => (p === 'calendar' ? null : 'calendar'));

@@ -296,8 +296,10 @@ export function deliveryState(
 // ---------------------------------------------------------------------------
 
 export type Invitation = CalendarEvent & {
-  /** REQUEST, CANCEL or REPLY. What the organizer is telling you. */
+  /** REQUEST, ADD or CANCEL. What the organizer is telling you; replies are never listed. */
   method: string | null;
+  /** Every copy of this meeting in the scheduling inbox (the newest is `id`). */
+  copies?: string[];
 };
 
 export type RsvpResponse = 'accepted' | 'declined' | 'tentative';

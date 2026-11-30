@@ -38,7 +38,8 @@ type FolderNavProps = {
   onRenameFolder?: (folder: WebmailFolder, name: string) => Promise<string | null>;
   onDeleteFolder?: (folder: WebmailFolder) => Promise<string | null>;
   /** Absent = this server has no calendar; the row is not rendered. */
-  calendar?: { active: boolean; onToggle: () => void };
+  /** `waiting`: invitations that need an answer, shown as the row's count. */
+  calendar?: { active: boolean; onToggle: () => void; waiting?: number };
   contacts?: { active: boolean; onToggle: () => void };
   /** Every label in use, as slugs. Empty on a server without labels. */
   labels?: string[];
@@ -309,6 +310,8 @@ export default function FolderNav({
         <SidebarItem
           icon={<CalendarDays />}
           label="Calendar"
+          badge={calendar.waiting || undefined}
+          badgeTone="primary"
           active={calendar.active}
           collapsed={collapsed}
           onClick={calendar.onToggle}
