@@ -354,7 +354,9 @@ function Engagement({ data, showClicks }: { data: WebmailDelivery; showClicks: b
             No clicks recorded
           </Chip>
         ))}
-      <span className="text-[11.5px] text-muted-foreground">Counted for the whole email, not for each person.</span>
+      <span className="text-[11.5px] text-muted-foreground">
+        {data.perPerson ? 'Who opened it is shown beside each person.' : 'Counted for the whole email, not for each person.'}
+      </span>
     </div>
   );
 }

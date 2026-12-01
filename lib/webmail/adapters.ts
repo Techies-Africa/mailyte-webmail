@@ -262,6 +262,8 @@ export function toSettings(s: ApiSettings): WebmailSettings {
 /** `GET /mailbox/messages/{id}/delivery`. Every field optional: a field this build does not know is ignored. */
 export interface ApiDelivery {
   tracked?: { opens?: boolean; clicks?: boolean } | null;
+  /** True from 2026-12-01: an email to several people went one copy per person. */
+  per_person?: boolean;
   recipients?: { email?: string; status?: string }[] | null;
   /** How many recipients the message had; more than `recipients` when the list was cut. */
   recipients_total?: number;
@@ -319,6 +321,7 @@ export function toDelivery(d: ApiDelivery): WebmailDelivery {
   return {
     trackedOpens: d.tracked?.opens === true,
     trackedClicks: d.tracked?.clicks === true,
+    perPerson: d.per_person === true,
     recipients,
     recipientsTotal:
       typeof d.recipients_total === 'number' && d.recipients_total > recipients.length
