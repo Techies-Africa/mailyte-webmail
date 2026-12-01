@@ -182,6 +182,8 @@ export interface WebmailDelivery {
   /** What was switched on when the message went; both false = tracking was off. */
   trackedOpens: boolean;
   trackedClicks: boolean;
+  /** Opens and clicks are shown beside each person (one copy each); false: for the whole email. */
+  perPerson: boolean;
   recipients: { email: string; status: DeliveryStatus }[];
   /** The real number of recipients: more than `recipients.length` when a long list was cut. */
   recipientsTotal: number;
