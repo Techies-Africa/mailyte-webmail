@@ -41,6 +41,11 @@ export function formatDate(date: Date): string {
   return safe(date, 'MMM d, yyyy');
 }
 
+/** "2026-08-25" -- the date in a downloaded file's name, on the reader's own clock. */
+export function formatFileDate(date: Date): string {
+  return safe(date, 'yyyy-MM-dd');
+}
+
 /** "August 2026" -- the Files library's month headings. */
 export function formatMonth(date: Date): string {
   return safe(date, 'MMMM yyyy');

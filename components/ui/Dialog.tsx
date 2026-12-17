@@ -18,6 +18,11 @@ type DialogProps = {
   closeOnBackdrop?: boolean;
   /** Turn off when Escape must not close it either (a form being typed into). */
   closeOnEscape?: boolean;
+  /**
+   * Something of its own is drawn over it (the file viewer): it stays as it
+   * is, unseen, so scroll and focus are where they were when that closes.
+   */
+  covered?: boolean;
 };
 
 const WIDTHS = { sm: 'max-w-md', md: 'max-w-lg', lg: 'max-w-2xl' };
@@ -51,6 +56,7 @@ export default function Dialog({
   width = 'md',
   closeOnBackdrop = true,
   closeOnEscape = true,
+  covered = false,
 }: DialogProps) {
   // <body> exists only in the browser; the server renders nothing here.
   const onClient = useSyncExternalStore(noSubscribe, () => true, () => false);
@@ -58,7 +64,8 @@ export default function Dialog({
   useEffect(() => {
     // Not attached when Escape is off, rather than swallowed: a menu open
     // inside the dialog still closes on it first.
-    if (!open || !closeOnEscape) return;
+    // Nor while covered: Escape belongs to what is on top.
+    if (!open || !closeOnEscape || covered) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       // Handled: the drawer, the reply box and the shortcuts leave it alone.
@@ -67,13 +74,13 @@ export default function Dialog({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose, closeOnEscape]);
+  }, [open, onClose, closeOnEscape, covered]);
 
   if (!open || !onClient) return null;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[205] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+      className={`fixed inset-0 z-[205] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4 ${covered ? 'invisible' : ''}`}
       onClick={(event) => {
         if (closeOnBackdrop && event.target === event.currentTarget) onClose();
       }}

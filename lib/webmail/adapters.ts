@@ -129,7 +129,7 @@ function displayName(p: WebmailParticipant | undefined): string {
   return p.name || p.email || 'Unknown sender';
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
@@ -226,6 +226,24 @@ export function toAttachment(a: ApiAttachment): WebmailAttachment {
     contentId: a.content_id ?? null,
     isInline: a.is_inline,
   };
+}
+
+/**
+ * The attachments worth listing as files. An inline image the message actually
+ * shows (a signature logo, a pasted screenshot) is already on screen. Anything
+ * else marked inline is still a file: Apple Mail marks some PDFs that way, and
+ * a photo can carry a content id that nothing in the text refers to.
+ */
+export function listedAttachments({
+  attachments,
+  body,
+  bodyIsHtml,
+}: Pick<WebmailMessage, 'attachments' | 'body' | 'bodyIsHtml'>): WebmailAttachment[] {
+  const html = bodyIsHtml ? body.toLowerCase() : '';
+  return attachments.filter((a) => {
+    const cid = a.contentId?.replace(/^<|>$/g, '').toLowerCase();
+    return !(a.isInline && cid && a.type.startsWith('image/') && html.includes(`cid:${cid}`));
+  });
 }
 
 export function toContact(c: ApiContact): WebmailContact {

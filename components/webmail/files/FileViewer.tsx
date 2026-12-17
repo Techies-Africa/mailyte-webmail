@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Download, Mail, X } from 'lucide-react';
@@ -43,8 +43,11 @@ export default function FileViewer({
     nav.current = { index, count: files.length, onIndex, onClose };
   });
 
+  // What to give focus back to. Read while first rendering: by the time an effect
+  // runs, the list this was opened from may be hidden and have lost it.
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isTypingTarget(event.target)) return;
@@ -65,7 +68,7 @@ export default function FileViewer({
       document.removeEventListener('keydown', onKey);
       if (opener?.isConnected) opener.focus();
     };
-  }, []);
+  }, [opener]);
 
   if (!file) return null;
   const style = kindStyle(file.kind);
