@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowLeft,
@@ -8,12 +8,13 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronRight,
-  Download,
   FileCode2,
   FileDown,
+  FileText,
   FolderInput,
   Forward,
   Hash,
+  Image as ImageIcon,
   Mail,
   MailOpen,
   MoreHorizontal,
@@ -31,10 +32,14 @@ import type { ComposeMode, SendResult, WebmailAttachment, WebmailListItem, Webma
 import type { ComposePayload } from '../compose/types';
 import type { Mailbox } from '@/lib/webmail/useMailbox';
 import { attachmentUrl, originalPageUrl, rawMessageUrl, type ApiFile } from '@/lib/webmail/client';
+import AttachmentChip from '../files/AttachmentChip';
 import FileViewer from '../files/FileViewer';
 import { filesOfMessage } from '../files/fileMeta';
 import { allowImageSender, isImageSenderAllowed, remoteImagePolicy } from '@/lib/webmail/sanitize';
 import { formatDateTime, formatShortDateTime } from '@/lib/webmail/dates';
+import { listedAttachments } from '@/lib/webmail/adapters';
+import { downloadMessage, type ExportFormat } from '@/lib/webmail/exportMessage';
+import { useToast } from '@/components/ui/Toast';
 import WebmailBodyFrame, { BlockedImagesBar } from '../WebmailBodyFrame';
 import Avatar from '@/components/ui/Avatar';
 import Button from '@/components/ui/Button';
@@ -45,6 +50,7 @@ import AiWriterModal from '../modals/AiWriterModal';
 import ThreadSummaryModal from '../modals/ThreadSummaryModal';
 import ConfirmModal from '../modals/ConfirmModal';
 import LabelPickerDialog from '../modals/LabelPickerDialog';
+import ThreadAttachmentsModal from '../modals/ThreadAttachmentsModal';
 import QuickReply, { type QuickReplyDraft } from './QuickReply';
 import DeliveryStatus from './DeliveryStatus';
 import ReaderSkeleton from './ReaderSkeleton';
@@ -100,55 +106,6 @@ export function byNewestFirst(a: WebmailListItem, b: WebmailListItem): number {
   if (!a.receivedAt) return 1;
   if (!b.receivedAt) return -1;
   return b.receivedAt.getTime() - a.receivedAt.getTime();
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/**
- * An attachment chip.
- *
- * Clicking the name opens the file in the viewer over the page, as Gmail and
- * Zoho do (components/webmail/files/FilePreview.tsx says how each type is
- * drawn without running what it contains). The small arrow at the end always
- * downloads straight away.
- */
-function AttachmentChip({
-  attachment,
-  href,
-  onView,
-}: {
-  attachment: WebmailAttachment;
-  href: string;
-  /** Opens the file in the viewer over the page. */
-  onView: () => void;
-}) {
-  return (
-    <span className="inline-flex max-w-xs items-stretch overflow-hidden rounded-lg border border-border bg-card text-[12.5px]">
-      <button
-        type="button"
-        onClick={onView}
-        title={`View ${attachment.name}`}
-        className="flex min-w-0 items-center gap-2 px-3 py-2 text-left hover:bg-muted"
-      >
-        <Paperclip size={14} className="shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium">{attachment.name}</span>
-        <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(attachment.size)}</span>
-      </button>
-      <a
-        href={href}
-        download={attachment.name}
-        title={`Download ${attachment.name}`}
-        aria-label={`Download ${attachment.name}`}
-        className="flex shrink-0 items-center border-l border-border px-2 text-muted-foreground hover:bg-muted hover:text-foreground"
-      >
-        <Download size={13} />
-      </a>
-    </span>
-  );
 }
 
 type ThreadState = {
@@ -272,6 +229,7 @@ function MessageReader({
     const files = filesOfMessage(from, attachments);
     setViewing({ files, index: Math.max(0, files.findIndex((f) => f.index === attachmentIndex)) });
   };
+  const [showFiles, setShowFiles] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
   const [showAiWriter, setShowAiWriter] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
@@ -290,6 +248,12 @@ function MessageReader({
     [thread, message.id],
   );
 
+  const conversation = useMemo(() => [message, ...earlier].sort(byNewestFirst), [message, earlier]);
+  const ownFiles = useMemo(() => listedAttachments(message), [message]);
+  // An earlier message only says that it has attachments; which ones is read
+  // when the list is opened.
+  const hasFiles = ownFiles.length > 0 || earlier.some((m) => m.hasAttachment);
+
   // What Reply answers: this message, with its conversation's subject when
   // it has none of its own (composeQuoting).
   const replyTarget = useMemo(() => withConversationSubject(message, thread), [message, thread]);
@@ -301,6 +265,10 @@ function MessageReader({
   const policy = useMemo(() => remoteImagePolicy(), [message.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const senderAllowed = useMemo(() => isImageSenderAllowed(message.fromEmail), [message.fromEmail]);
   const allowRemoteImages = policy === 'always' || senderAllowed || showImagesOnce;
+  // Another message of the thread may be from another sender: "Show images" and
+  // this sender's allowance are not theirs.
+  const imagesAllowedFor = (m: WebmailMessage) =>
+    m.id === message.id ? allowRemoteImages : policy === 'always' || isImageSenderAllowed(m.fromEmail);
   const handleBlockedCount = useCallback((count: number) => setBlockedImages(count), []);
 
   // Escape closes the inline reply before it closes the message -- but not
@@ -359,6 +327,24 @@ function MessageReader({
 
   const isOwnAddress = message.fromEmail.toLowerCase() === displayEmail.toLowerCase();
 
+  const { toast, dismiss } = useToast();
+  const exporting = useRef(false);
+  const download = async (target: WebmailMessage, format: ExportFormat) => {
+    if (exporting.current) return;
+    exporting.current = true;
+    const busy = toast(format === 'pdf' ? 'Preparing the PDF…' : 'Preparing the image…', { tone: 'info', duration: 0 });
+    try {
+      await downloadMessage(target, format, imagesAllowedFor(target));
+      dismiss(busy);
+    } catch (error) {
+      console.error(error);
+      dismiss(busy);
+      toast("Couldn't create the file. Try again, or use Download original.", { tone: 'error' });
+    } finally {
+      exporting.current = false;
+    }
+  };
+
   const downloadOriginal = () => {
     const anchor = document.createElement('a');
     anchor.href = rawMessageUrl(message.id);
@@ -404,6 +390,8 @@ function MessageReader({
       icon: <FileCode2 size={14} />,
       onSelect: () => window.open(originalPageUrl(message.id), '_blank', 'noopener'),
     },
+    { key: 'pdf', label: 'Download as PDF', icon: <FileText size={14} />, onSelect: () => void download(message, 'pdf') },
+    { key: 'png', label: 'Download as image', icon: <ImageIcon size={14} />, onSelect: () => void download(message, 'png') },
     { key: 'raw', label: 'Download original (.eml)', icon: <FileDown size={14} />, onSelect: downloadOriginal },
     ...(!isOwnAddress && message.fromEmail
       ? [{ key: 'block', label: `Block ${message.fromEmail}`, icon: <Ban size={14} />, tone: 'danger' as const, onSelect: () => setConfirmBlock(true) }]
@@ -556,6 +544,12 @@ function MessageReader({
               {message.cc.length > 0 && <span> · cc {participantsLine(message.cc)}</span>}
             </div>
           </div>
+          {/* In the header, which does not scroll: in a long thread the files are otherwise screens away. */}
+          {hasFiles && (
+            <Button size="xs" icon={<Paperclip size={12} />} onClick={() => setShowFiles(true)}>
+              Files
+            </Button>
+          )}
           <div className="shrink-0 text-[11.5px] text-muted-foreground" title={formatDateTime(message.timestamp)}>
             {formatShortDateTime(message.timestamp)}
           </div>
@@ -640,23 +634,21 @@ function MessageReader({
               onBlockedCount={handleBlockedCount}
             />
 
-            {message.attachments.filter((a) => !a.isInline).length > 0 && (
+            {ownFiles.length > 0 && (
               <div className="mt-4 border-t border-border pt-4">
                 <h3 className="mb-2 text-[12.5px] font-semibold text-muted-foreground">
-                  {message.attachments.filter((a) => !a.isInline).length} attachment
-                  {message.attachments.filter((a) => !a.isInline).length === 1 ? '' : 's'}
+                  {ownFiles.length} attachment
+                  {ownFiles.length === 1 ? '' : 's'}
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  {message.attachments
-                    .filter((a) => !a.isInline)
-                    .map((attachment) => (
-                      <AttachmentChip
-                        key={attachment.index}
-                        attachment={attachment}
-                        href={attachmentUrl(message.id, attachment.index)}
-                        onView={() => viewAttachment(message, message.attachments.filter((a) => !a.isInline), attachment.index)}
-                      />
-                    ))}
+                  {ownFiles.map((attachment) => (
+                    <AttachmentChip
+                      key={attachment.index}
+                      attachment={attachment}
+                      href={attachmentUrl(message.id, attachment.index)}
+                      onView={() => viewAttachment(message, ownFiles, attachment.index)}
+                    />
+                  ))}
                 </div>
               </div>
             )}
@@ -736,27 +728,31 @@ function MessageReader({
                                 isHtml={loaded.bodyIsHtml}
                                 attachments={loaded.attachments}
                                 attachmentHref={(index) => attachmentUrl(loaded.id, index)}
-                                allowRemoteImages={allowRemoteImages}
+                                allowRemoteImages={imagesAllowedFor(loaded)}
                               />
-                              {loaded.attachments.length > 0 && (
+                              {listedAttachments(loaded).length > 0 && (
                                 <div className="mt-3 flex flex-wrap gap-2">
-                                  {loaded.attachments.map((attachment) => (
+                                  {listedAttachments(loaded).map((attachment) => (
                                     <AttachmentChip
                                       key={`${loaded.id}-${attachment.index}`}
                                       attachment={attachment}
                                       href={attachmentUrl(loaded.id, attachment.index)}
-                                      onView={() => viewAttachment(loaded, loaded.attachments, attachment.index)}
+                                      onView={() => viewAttachment(loaded, listedAttachments(loaded), attachment.index)}
                                     />
                                   ))}
                                 </div>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => void openItem(m)}
-                                className="mt-3 text-xs font-semibold text-primary hover:underline"
-                              >
-                                Open this message on its own
-                              </button>
+                              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-primary">
+                                <button type="button" onClick={() => void openItem(m)} className="hover:underline">
+                                  Open this message on its own
+                                </button>
+                                <button type="button" onClick={() => void download(loaded, 'pdf')} className="hover:underline">
+                                  Download PDF
+                                </button>
+                                <button type="button" onClick={() => void download(loaded, 'png')} className="hover:underline">
+                                  Download image
+                                </button>
+                              </div>
                             </>
                           )}
                         </div>
@@ -769,6 +765,17 @@ function MessageReader({
           )}
         </div>
       </div>
+
+      <ThreadAttachmentsModal
+        isOpen={showFiles}
+        // A file open over the page covers the list; it keeps its place under it.
+        covered={Boolean(viewing)}
+        onClose={() => setShowFiles(false)}
+        current={message}
+        messages={conversation}
+        load={loadThreadMessage}
+        onView={(files, index) => setViewing({ files, index })}
+      />
 
       <MoveEmailModal
         isOpen={showMove}
